@@ -1,6 +1,7 @@
 @echo off
-REM Launches Invoke-F13F24Remap.ps1 in the background, hidden, without
-REM needing to touch the system's ExecutionPolicy.
+REM Runs Invoke-F13F24Remap.ps1 in this window, visibly, without needing
+REM to touch the system's ExecutionPolicy. Leave the window open while
+REM you work; it prints a line every time a hotkey fires.
 REM Just double-click this file to start the remapper.
 
-start "" /min powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0Invoke-F13F24Remap.ps1"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Invoke-F13F24Remap.ps1"

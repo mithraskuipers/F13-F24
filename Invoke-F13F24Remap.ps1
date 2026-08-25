@@ -1,33 +1,30 @@
 <#
 .SYNOPSIS
-    Background hotkey remapper: [Modifier]+F1..[Modifier]+F12  ->  F13..F24
+    Hotkey remapper: [Modifier]+F1..[Modifier]+F12  ->  F13..F24
 
 .DESCRIPTION
     Many keyboards have no physical F13-F24 keys, which mainframe terminal
-    emulators (3270/5250) often expect. This script runs quietly in the
-    background, listens globally for a modifier combo (Ctrl+Shift by
-    default) held with F1 through F12, and injects the corresponding
-    F13-F24 keystroke into whatever window currently has focus (e.g. your
-    terminal emulator).
+    emulators (3270/5250) often expect. This script listens globally for a
+    modifier combo (Ctrl+Shift by default) held with F1 through F12, and
+    injects the corresponding F13-F24 keystroke into whatever window
+    currently has focus (e.g. your terminal emulator).
+
+    It runs in a visible console window and prints a line to stdout every
+    time a hotkey fires, so you can confirm it is actually working.
 
     The F1-F12 trigger keys are fixed. The MODIFIER is the only thing you
     change - edit the $Modifiers setting just below.
 
 .USAGE
-    Run hidden:
-        powershell.exe -WindowStyle Hidden -ExecutionPolicy Bypass -File .\Invoke-F13F24Remap.ps1
-
-    Or just double-click Start-F13F24Remap.bat, which does this for you.
-
-    To stop it, use Task Manager to end the powershell.exe process running
-    this script, or find/kill it from another PowerShell window:
-        Get-Process powershell | Where-Object { $_.MainWindowTitle -eq '' }
+    Just double-click Start-F13F24Remap.bat. A console window opens and
+    stays open. Leave it open while you work; closing it (or Ctrl+C, or
+    Stop-F13F24Remap.bat) stops the remapper.
 
 .NOTES
     - Some terminal emulators (e.g. IBM Personal Communications, Attachmate
       Extra!, Micro Focus Rumba, quick3270) let you remap keys in their own
       settings instead - check there first, since it avoids running an
-      extra background process and won't conflict with this script.
+      extra process and won't conflict with this script.
 #>
 
 # ============================================================================
@@ -49,13 +46,20 @@ $LogFile  = Join-Path $env:TEMP "F13F24Remap.log"
 if (Test-Path $LockFile) {
     $existingPid = Get-Content $LockFile -ErrorAction SilentlyContinue
     if ($existingPid -and (Get-Process -Id $existingPid -ErrorAction SilentlyContinue)) {
-        "$(Get-Date -Format s)  Already running as PID $existingPid - new instance exiting." | Out-File $LogFile -Append
+        Write-Host "Already running as PID $existingPid. Close that window or run Stop-F13F24Remap.bat first."
+        Read-Host "Press Enter to close"
         exit
     }
 }
 $PID | Out-File $LockFile -Force
 
 try {
+
+Write-Host "F13-F24 remapper starting..."
+Write-Host "Modifier: $Modifiers  (held with F1-F12 to send F13-F24)"
+Write-Host "PID: $PID   Log file: $LogFile"
+Write-Host "Leave this window open. Close it, press Ctrl+C, or run Stop-F13F24Remap.bat to stop."
+Write-Host "----------------------------------------------------------------"
 
 # --- Translate the setting above into Win32 MOD_* flags. No need to edit below. ---
 $ModifierFlagMap = @{
@@ -99,15 +103,22 @@ public class HotkeyForm : Form
 
     // Set from PowerShell before Application.Run() is called - see bottom of script.
     public uint Modifiers = 0x0002; // fallback default: Ctrl
+    public string ModifiersLabel = "Ctrl";
 
     // Trigger keys: VK_F1 (0x70) through VK_F12 (0x7B) - fixed, not user-configurable
     private int[] triggerKeys = new int[] {
         0x70,0x71,0x72,0x73,0x74,0x75,0x76,0x77,0x78,0x79,0x7A,0x7B
     };
+    private string[] triggerLabels = new string[] {
+        "F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12"
+    };
 
     // Target keys: VK_F13 (0x7C) through VK_F24 (0x87)
     private int[] targetKeys = new int[] {
         0x7C,0x7D,0x7E,0x7F,0x80,0x81,0x82,0x83,0x84,0x85,0x86,0x87
+    };
+    private string[] targetLabels = new string[] {
+        "F13","F14","F15","F16","F17","F18","F19","F20","F21","F22","F23","F24"
     };
 
     public HotkeyForm()
@@ -127,11 +138,17 @@ public class HotkeyForm : Form
         for (int i = 0; i < triggerKeys.Length; i++)
         {
             bool ok = RegisterHotKey(this.Handle, i, Modifiers, (uint)triggerKeys[i]);
-            if (!ok)
+            if (ok)
             {
-                // Hotkey already in use by another app - it will simply be skipped.
+                Console.WriteLine(string.Format("[ready]   {0}+{1} -> {2}", ModifiersLabel, triggerLabels[i], targetLabels[i]));
+            }
+            else
+            {
+                Console.WriteLine(string.Format("[FAILED]  {0}+{1} -> {2}  (already in use by another app, skipped)", ModifiersLabel, triggerLabels[i], targetLabels[i]));
             }
         }
+        Console.WriteLine("----------------------------------------------------------------");
+        Console.WriteLine("Waiting for key presses...");
     }
 
     protected override void WndProc(ref Message m)
@@ -144,6 +161,8 @@ public class HotkeyForm : Form
                 byte vk = (byte)targetKeys[id];
                 keybd_event(vk, 0, 0, UIntPtr.Zero);            // key down
                 keybd_event(vk, 0, KEYEVENTF_KEYUP, UIntPtr.Zero); // key up
+                Console.WriteLine(string.Format("[{0}] {1}+{2} pressed -> sent {3}",
+                    DateTime.Now.ToString("HH:mm:ss"), ModifiersLabel, triggerLabels[id], targetLabels[id]));
             }
         }
         base.WndProc(ref m);
@@ -162,19 +181,20 @@ public class HotkeyForm : Form
 
 $hotkeyForm = New-Object HotkeyForm
 $hotkeyForm.Modifiers = [uint32]$ModifierFlags   # apply the $Modifiers setting from the top of the script
+$hotkeyForm.ModifiersLabel = $Modifiers
 
 [System.Windows.Forms.Application]::Run($hotkeyForm)
+
+Write-Host "----------------------------------------------------------------"
+Write-Host "Remapper stopped."
 
 }
 catch {
     "$(Get-Date -Format s)  ERROR: $($_.Exception.Message)`n$($_.ScriptStackTrace)" | Out-File $LogFile -Append
-    # If this was launched hidden, nobody is here to see a pause, but if you
-    # ran it directly in a visible console window, this keeps it open so you
-    # can read the error instead of the window closing right away.
-    if ([Environment]::UserInteractive -and $Host.Name -eq 'ConsoleHost') {
-        Write-Host "F13-F24 remapper hit an error and stopped. Details were also saved to:`n$LogFile`n"
-        Read-Host "Press Enter to close"
-    }
+    Write-Host "F13-F24 remapper hit an error and stopped:"
+    Write-Host $_.Exception.Message
+    Write-Host "Details were also saved to: $LogFile"
+    Read-Host "Press Enter to close"
 }
 finally {
     Remove-Item $LockFile -ErrorAction SilentlyContinue
