@@ -41,6 +41,22 @@
 # ============================================================================
 $Modifiers = "Ctrl+Shift"
 
+# --- Lock file used so Stop-F13F24Remap.bat can find and stop this process,
+# and so double-clicking Start-F13F24Remap.bat twice won't launch duplicates.
+$LockFile = Join-Path $env:TEMP "F13F24Remap.pid"
+$LogFile  = Join-Path $env:TEMP "F13F24Remap.log"
+
+if (Test-Path $LockFile) {
+    $existingPid = Get-Content $LockFile -ErrorAction SilentlyContinue
+    if ($existingPid -and (Get-Process -Id $existingPid -ErrorAction SilentlyContinue)) {
+        "$(Get-Date -Format s)  Already running as PID $existingPid - new instance exiting." | Out-File $LogFile -Append
+        exit
+    }
+}
+$PID | Out-File $LockFile -Force
+
+try {
+
 # --- Translate the setting above into Win32 MOD_* flags. No need to edit below. ---
 $ModifierFlagMap = @{
     "ALT"   = 0x0001
@@ -148,3 +164,18 @@ $hotkeyForm = New-Object HotkeyForm
 $hotkeyForm.Modifiers = [uint32]$ModifierFlags   # apply the $Modifiers setting from the top of the script
 
 [System.Windows.Forms.Application]::Run($hotkeyForm)
+
+}
+catch {
+    "$(Get-Date -Format s)  ERROR: $($_.Exception.Message)`n$($_.ScriptStackTrace)" | Out-File $LogFile -Append
+    # If this was launched hidden, nobody is here to see a pause, but if you
+    # ran it directly in a visible console window, this keeps it open so you
+    # can read the error instead of the window closing right away.
+    if ([Environment]::UserInteractive -and $Host.Name -eq 'ConsoleHost') {
+        Write-Host "F13-F24 remapper hit an error and stopped. Details were also saved to:`n$LogFile`n"
+        Read-Host "Press Enter to close"
+    }
+}
+finally {
+    Remove-Item $LockFile -ErrorAction SilentlyContinue
+}
